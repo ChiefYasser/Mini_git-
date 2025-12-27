@@ -91,7 +91,14 @@ int main(int argc, char *argv[])
 
         inflateEnd(&strm);
 
-        cout.write(decompressedData.data(), strm.total_out);
+        char* data = decompressedData.data();
+        size_t i = 0;
+        while (i < strm.total_out && data[i] != '\0') {
+            i++;
+        }
+        i++;
+
+        cout.write(data + i, strm.total_out - i);
 
     }
     else {
