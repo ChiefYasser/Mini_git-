@@ -6,15 +6,14 @@
 #include <vector>
 #include <iterator>
 
+#include <openssl/sha.h>
+
 using namespace std;
 
 int main(int argc, char *argv[])
 {
-
-    // Flush after every std::cout / std::cerr
     cout << unitbuf;
     cerr << unitbuf;
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
 
     cerr << "Logs from your program will appear here!\n";
 
@@ -52,20 +51,17 @@ int main(int argc, char *argv[])
 
         string hash = argv[3];      
         string format = argv[2];   
-        string dirName = hash.substr(0, 2);  // the first two caracters of the hash has a role pf the id of the directory 
-        string fileName = hash.substr(2);   // the res t of the hash 
+        string dirName = hash.substr(0, 2);  
+        string fileName = hash.substr(2);   
 
         string path = ".git/objects/" + dirName + "/" + fileName; 
 
-        // now we going to  open the file but in binary mode so thats why we use ios :: binary 
         ifstream file(path, ios::binary);
         if (!file) {
             cerr << "Error: Could not open file " << path << '\n';
             return EXIT_FAILURE;
         }
 
-        // now we read the compressed data file 
-        // so we going to read raw date from the file so we gon use ifstream::read
         vector<char> compressedData((istreambuf_iterator<char>(file)), istreambuf_iterator<char>());
         file.close();
 
@@ -100,6 +96,73 @@ int main(int argc, char *argv[])
 
         cout.write(data + i, strm.total_out - i);
 
+    }
+    else if (command == "hash-object") {
+
+        if (argc != 4 || string(argv[2]) != "-w") {
+            cerr << "Usage: hash-object -w <file>\n";
+            return EXIT_FAILURE;
+        }
+
+        string filename = argv[3];
+
+        // read file content in binary mode
+        ifstream file(filename, ios::binary);
+        if (!file) {
+            cerr << "Error: Could not open file\n";
+            return EXIT_FAILURE;
+        }
+
+        vector<char> content((istreambuf_iterator<char>(file)), istreambuf_iterator<char>());
+        file.close();
+
+        // create blob header: blob <size>\0
+        string header = "blob " + to_string(content.size()) + '\0';
+
+        vector<unsigned char> fullData;
+        fullData.insert(fullData.end(), header.begin(), header.end());
+        fullData.insert(fullData.end(), content.begin(), content.end());
+
+        // compute sha1 on uncompressed data
+        unsigned char hash[SHA_DIGEST_LENGTH];
+        SHA1(fullData.data(), fullData.size(), hash);
+
+        char hexHash[41];
+        for (int i = 0; i < 20; i++) {
+            sprintf(hexHash + i * 2, "%02x", hash[i]);
+        }
+        hexHash[40] = '\0';
+
+        string hashStr(hexHash);
+
+        // prepare object path
+        string dirName = hashStr.substr(0, 2);
+        string fileName = hashStr.substr(2);
+        string dirPath = ".git/objects/" + dirName;
+        string filePath = dirPath + "/" + fileName;
+
+        filesystem::create_directory(".git");
+        filesystem::create_directory(".git/objects");
+        filesystem::create_directory(dirPath);
+
+        // compress data before writing
+        uLongf compressedSize = compressBound(fullData.size());
+        vector<unsigned char> compressedData(compressedSize);
+
+        compress(
+            compressedData.data(),
+            &compressedSize,
+            fullData.data(),
+            fullData.size()
+        );
+
+        // write compressed object to disk
+        ofstream out(filePath, ios::binary);
+        out.write(reinterpret_cast<char*>(compressedData.data()), compressedSize);
+        out.close();
+
+        // print hash
+        cout << hashStr << '\n';
     }
     else {
         cerr << "Unknown command " << command << '\n';
